@@ -91,7 +91,13 @@ function renderContacts(scope) {
   fill(outgoing, scope.applications.outgoing.map(application => row(application.recipient_username)), '暂无发出的申请');
   fill(friends, scope.contacts.map(contact => {
     const label = contact.nickname === contact.username ? contact.username : contact.nickname + ' · @' + contact.username;
-    return row(label);
+    const item = row(label);
+    addAction(item, '聊天', contact.nickname, () => {
+      window.dispatchEvent(new CustomEvent('messenger:open-contact', {
+        detail: { userId: scope.userId, contact }
+      }));
+    });
+    return item;
   }), '暂无好友');
 }
 

@@ -41,6 +41,28 @@ An application has `id`, `sender_id`, `sender_username`, `recipient_id`, `recipi
 
 For private chats and relationship changes, inject `FriendPairLock` and call `acquire(actorId, peerId)` inside the operation’s `@Transactional` method. Use the returned `low()` and `high()` values to look up the unique row in `messenger_friendships(user_low, user_high)`. Acquire the pair lock before checking friendship or block state and hold it through the write. Apply the same ordering to blocking, unblocking, and invalidating pending rows in `messenger_friend_requests`, whose `user_low` and `user_high` columns are derived from the participants.
 
+## Private conversations
+
+The conversation API uses the same website session and account header as the profile API.
+A conversation remains available to its two participants after friendship ends.
+Only friends can open via the contact endpoint or add new messages.
+
+| Method | Path | Contract |
+| --- | --- | --- |
+| POST | `/api/messenger/conversations` | JSON `{"user_id":"peer-id"}`. Returns the existing or newly opened conversation summary. Returns `403` when the pair are no longer friends. |
+| GET | `/api/messenger/conversations` | Returns the caller's conversation summaries in descending activity order. Each has `id`, `peer_id`, `peer_username`, `peer_nickname`, `can_send`, nullable `last_message`, and `unread_count`. |
+| POST | `/api/messenger/conversations/{id}/messages` | JSON with UUID `client_message_id` and nonblank `text` up to 4,000 characters. Returns the committed message. Same sender, conversation, key and text return the original message. Same key with different text returns `409`. New sends require current friendship. |
+| GET | `/api/messenger/conversations/{id}/messages` | Returns `{messages, has_more}`. Default is the latest page. Use exclusive `before` to page back, or exclusive `after` to catch up (`0` starts at the beginning). Both directions return ascending cursors. `limit` defaults to 50 and accepts 1–100. |
+| PUT | `/api/messenger/conversations/{id}/read` | JSON `{"cursor":12}`. Returns `{read_cursor}` with the caller's resulting position. Older writes are safe and a cursor beyond the conversation's latest message returns `400`. |
+
+A message contains `id`, conversation-local `cursor`, `sender_id`, `text`, and `created_at`.
+Conversation-scoped reads and writes return `404` for callers outside the pair.
+Unread counts include only messages from the other participant after the caller's read cursor.
+
+Friendship and conversation mutations that change send eligibility must acquire `FriendPairLock.acquire(userA, userB)` within the same transaction before checking or changing friendship state. Conversation history has no foreign key to the friendship row.
+
+Live delivery can subscribe to `MessageCommitted` using `@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)`. The event carries the conversation ID, message ID, cursor, sender ID and recipient ID. An idempotent retry returns the original message without publishing another event. Subscribers should use the HTTP catch-up cursor to recover missed messages.
+
 ## Tests
 
 Set the database variables to a disposable PostgreSQL database and run `./mvnw -f messenger/pom.xml test`. Tests run the app on a random local port and provide their own HTTP website-session fixture. They exercise the browser entry point and public profile and friend APIs through HTTP. To build the runnable JAR separately, use `./mvnw -f messenger/pom.xml package -DskipTests`.
