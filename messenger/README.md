@@ -1,19 +1,19 @@
 # Messenger
 
-Messenger is a standalone Java 17 Spring Boot app. From the repository root, point the Maven Wrapper at its own POM.
+Messenger is a standalone Java 17 Spring Boot app. Create a PostgreSQL login role for Messenger and an empty database owned by that role. With a local PostgreSQL server and an existing `messenger` role, run `createdb --username=postgres --template=template0 --owner=messenger messenger`. Set the website and database connection details, then build and run from the repository root. Flyway creates the schema on first startup and applies pending migrations on later starts.
 
 ```sh
 export MESSENGER_WEBSITE_URL=http://127.0.0.1:8000
 export MESSENGER_DB_URL=jdbc:postgresql://127.0.0.1:5432/messenger
 export MESSENGER_DB_USER=messenger
 export MESSENGER_DB_PASSWORD='your database password'
-./mvnw -f messenger/pom.xml package
+./mvnw -f messenger/pom.xml package -DskipTests
 java -jar messenger/target/messenger-0.1.0-SNAPSHOT.jar
 ```
 
-On Windows, use `mvnw.cmd` and set the same environment variables in PowerShell. The service binds to `127.0.0.1:8081` by default. Set `MESSENGER_BIND_ADDRESS` or `MESSENGER_PORT` to override it. The website proxy should forward `/messenger/` and `/api/messenger/` on the website origin. The service also redirects `/messenger` to `/messenger/`.
+On Windows, use `mvnw.cmd` and set the same environment variables in PowerShell. The service binds to `127.0.0.1:8081` by default. Set `MESSENGER_BIND_ADDRESS` or `MESSENGER_PORT` to override it. On the website origin, proxy `/messenger/`, `/api/messenger/`, and `/ws/messenger` to Messenger. Route the website entry point and `/api/auth/` to the website. Messenger itself redirects `/messenger` to `/messenger/`.
 
-Create a PostgreSQL database and give the Messenger role permission to create tables in its schema. Flyway applies the migrations on startup. Keep subsequent migrations in `src/main/resources/db/migration` with increasing versions. A profile row is created on the first edit. Use the website's opaque string `user_id` to reference accounts, including users with no Messenger profile row.
+Keep subsequent migrations in `src/main/resources/db/migration` with increasing versions. A profile row is created on the first edit. Use the website's opaque string `user_id` to reference accounts, including users with no Messenger profile row.
 
 ## Browser and API
 
@@ -63,7 +63,7 @@ Friendship and conversation mutations that change send eligibility must acquire 
 
 ## Realtime delivery
 
-Forward `/ws/messenger` through the website proxy with HTTP/1.1 upgrade headers, the public host, and the public scheme in `X-Forwarded-Proto`. Keep the Java listener behind that proxy.
+Forward `/ws/messenger` through the website proxy with HTTP/1.1, `Upgrade` and `Connection` headers, the public `Host`, and the public scheme in `X-Forwarded-Proto`. Keep the Java listener behind that proxy.
 
 The browser connects to `/ws/messenger?user_id=<displayed-account>` using its website session cookie and the website origin. The server checks both at upgrade and uses the displayed account only to detect a stale page. It validates the original cookie again before each notification and checks idle connections periodically (30 seconds between checks under light use).
 
@@ -81,6 +81,28 @@ These routes use the same website session and account header as the conversation
 | DELETE | `/api/messenger/blocks/{userId}` | Removes the caller's block, if present. Returns `204`. |
 
 Requests in either direction return `409` while at least one block exists. Cancelled requests cannot be accepted after unblocking. The two participants can still read their history and resume the same conversation after a new request is accepted.
+
+## Backup and restore
+
+Use PostgreSQL client tools from the same major version as the server. Set `PGHOST` and `PGPORT` for the target PostgreSQL server and use your usual libpq authentication. In this example, `postgres` is the database administrator and `messenger` is the application role. Create the restore database from `template0` before pointing any Messenger instance at it.
+
+```sh
+pg_dump --username=messenger --format=custom --file=messenger.dump --dbname=messenger
+createdb --username=postgres --template=template0 --owner=messenger messenger_restore
+pg_restore --username=messenger --single-transaction --no-owner --no-privileges \
+  --dbname=messenger_restore messenger.dump
+```
+
+Start the same Messenger JAR with `MESSENGER_DB_URL` pointing at `messenger_restore`. Confirm Flyway validates the restored schema and read a saved profile and conversation through the authenticated API. The archive includes Flyway history and Messenger data. Back up the website's account store separately and preserve the same website user IDs when restoring it.
+
+## Local smoke record
+
+On December 8, 2026, Messenger `ed39a9a` passed a local smoke on Java 17, PostgreSQL 17.12, and nginx 1.30.8. nginx served the website and Messenger over HTTP on loopback port 80 using the website's proxy headers. The website fixture ran the real frontend and auth routes with temporary accounts. An alternate HTTP port returned `403` during WebSocket upgrade even when nginx preserved the port in `Host`. The results below cover the port-80 setup.
+
+- **Empty database.** Flyway applied V1–V4 on startup.
+- **Same-origin browser and API.** Three isolated Edge sessions entered from the website link. The conversation pane stayed empty until selection. Profile and directory requests, friend acceptance, live delivery, retry deduplication, offline cursor recovery, monotonic read position, outsider isolation, and session revocation passed.
+- **Relationships.** Deleting a friend stopped new sends and preserved history. Reciprocal blocks prevented new requests after one side unblocked. After both sides unblocked and accepted a new request, they reopened the original conversation.
+- **Restore.** After restoring into a separate empty database, the same JAR validated V1–V4. The saved profile and all three messages were visible through the authenticated API, and the browser rendered the restored conversation.
 
 ## Tests
 
