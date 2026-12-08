@@ -28,6 +28,7 @@ function clearAvatar() {
 function clearProfile() {
   const hadProfile = Boolean(profile);
   profile = undefined;
+  if (hadProfile) notifyAccount(null);
   if (dialog.open) dialog.close();
   card.hidden = true;
   clearAvatar();
@@ -40,6 +41,10 @@ function clearProfile() {
   return hadProfile;
 }
 
+function notifyAccount(userId) {
+  window.dispatchEvent(new CustomEvent('messenger:account', { detail: userId }));
+}
+
 function renderProfile(next) {
   profile = next;
   byId('profile-name').textContent = next.nickname;
@@ -50,6 +55,7 @@ function renderProfile(next) {
   initial.textContent = Array.from(next.nickname)[0] ?? '';
   card.hidden = false;
   retry.hidden = true;
+  notifyAccount(next.user_id);
 }
 
 async function refreshAvatar(next, signal) {
@@ -210,6 +216,7 @@ function hideProfile() {
   status.textContent = '正在读取资料…';
 }
 
+window.addEventListener('messenger:session-check', refreshProfile);
 window.addEventListener('pageshow', refreshProfile);
 window.addEventListener('pagehide', hideProfile);
 window.addEventListener('focus', refreshProfile);

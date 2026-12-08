@@ -1,7 +1,5 @@
 package com.iivresse.chat.messenger;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.Cookie;
@@ -12,31 +10,16 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.time.Duration;
-import java.time.Instant;
 
 @Component
 final class WebsiteSessionFilter extends OncePerRequestFilter {
-    private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
-    private final ObjectMapper json;
-    private final URI sessionUrl;
+    static final String COOKIE_ATTRIBUTE = "messenger.websiteCookie";
+    private final WebsiteAccounts website;
     private final String cookieName;
 
-    WebsiteSessionFilter(ObjectMapper json, @Value("${messenger.website-url}") String websiteUrl,
-                         @Value("${messenger.website-cookie}") String cookieName) {
-        this.json = json;
+    WebsiteSessionFilter(WebsiteAccounts website, @Value("${messenger.website-cookie}") String cookieName) {
+        this.website = website;
         this.cookieName = cookieName;
-        URI base = URI.create(websiteUrl);
-        if (!("https".equals(base.getScheme()) || "http".equals(base.getScheme()))
-                || base.getHost() == null || base.getUserInfo() != null
-                || base.getQuery() != null || base.getFragment() != null) {
-            throw new IllegalArgumentException("MESSENGER_WEBSITE_URL must be an HTTP(S) base URL");
-        }
-        sessionUrl = URI.create(websiteUrl.replaceAll("/+$", "") + "/api/auth/session");
     }
 
     @Override
@@ -57,7 +40,7 @@ final class WebsiteSessionFilter extends OncePerRequestFilter {
 
         WebsiteSession session;
         try {
-            session = resolve(cookie);
+            session = website.session(cookie);
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
             response.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
@@ -81,44 +64,8 @@ final class WebsiteSessionFilter extends OncePerRequestFilter {
             return;
         }
         request.setAttribute(WebsiteSession.REQUEST_ATTRIBUTE, session);
+        request.setAttribute(COOKIE_ATTRIBUTE, cookie);
         chain.doFilter(request, response);
-    }
-
-    private WebsiteSession resolve(String cookie) throws IOException, InterruptedException {
-        var request = HttpRequest.newBuilder(sessionUrl)
-                .timeout(Duration.ofSeconds(3))
-                .header("Accept", "application/json")
-                .header("Cache-Control", "no-cache, no-store")
-                .header("Cookie", cookieName + "=" + cookie)
-                .GET().build();
-        var response = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
-        if (response.statusCode() == 401) {
-            return null;
-        }
-        if (response.statusCode() != 200) {
-            throw new IOException("Website session lookup failed");
-        }
-
-        JsonNode body = json.readTree(response.body());
-        if (body == null || !body.path("authenticated").isBoolean()) {
-            throw new IOException("Invalid website session response");
-        }
-        if (!body.get("authenticated").booleanValue()) {
-            return null;
-        }
-        JsonNode id = body.path("user_id");
-        JsonNode username = body.path("username");
-        JsonNode expiry = body.path("expires_at");
-        if (!id.isTextual() || !id.textValue().matches("[!-~]{1,256}")
-                || !username.isTextual() || username.textValue().isBlank()
-                || !expiry.isNumber() || !Double.isFinite(expiry.doubleValue())) {
-            throw new IOException("Invalid authenticated website session");
-        }
-        Instant now = Instant.now();
-        if (expiry.doubleValue() <= now.getEpochSecond() + now.getNano() / 1_000_000_000.0) {
-            return null;
-        }
-        return new WebsiteSession(id.textValue(), username.textValue());
     }
 
     private String sessionCookie(Cookie[] cookies) {

@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>聊天室</title>
   <link rel="stylesheet" href="/messenger/profile.css">
+  <link rel="stylesheet" href="/messenger/friends.css">
+  <script type="module" src="/messenger/friends.js"></script>
   <script type="module" src="/messenger/profile.js"></script>
 </head>
 <body>
@@ -29,6 +31,39 @@
       <p id="profile-status" role="status">正在读取资料…</p>
       <button id="retry-profile" type="button" hidden>重试</button>
     </section>
+    <div id="messenger-lists" hidden>
+      <nav class="messenger-list-nav" aria-label="侧栏列表">
+        <button id="show-messages" type="button" aria-pressed="true" aria-controls="messenger-messages">消息</button>
+        <button id="show-contacts" type="button" aria-pressed="false" aria-controls="messenger-contacts">联系人</button>
+      </nav>
+      <section id="messenger-messages" aria-label="消息"><p>暂无消息</p></section>
+      <section id="messenger-contacts" aria-label="联系人" hidden>
+        <form id="friend-search">
+          <label for="friend-query">按网站用户名查找</label>
+          <div class="friend-search-controls">
+            <input id="friend-query" name="q" type="search" maxlength="128" required>
+            <button type="submit">查找</button>
+          </div>
+        </form>
+        <p id="friend-search-status" role="status"></p>
+        <ul id="friend-results" aria-label="查找结果" class="friend-list"></ul>
+        <div class="friend-pagination" hidden>
+          <button id="friend-previous" type="button">上一页</button>
+          <button id="friend-next" type="button">下一页</button>
+        </div>
+        <div class="contact-heading">
+          <h2>好友申请</h2>
+          <button id="refresh-friends" type="button" aria-label="刷新联系人和好友申请">刷新</button>
+        </div>
+        <p id="friend-action-status" role="status"></p>
+        <h3>收到的申请</h3>
+        <ul id="friend-incoming" class="friend-list"></ul>
+        <h3>发出的申请</h3>
+        <ul id="friend-outgoing" class="friend-list"></ul>
+        <h2>好友</h2>
+        <ul id="friend-contacts" class="friend-list"></ul>
+      </section>
+    </div>
   </aside>
   <main id="messenger-pane" aria-label="会话"></main>
 

@@ -13,11 +13,11 @@ java -jar messenger/target/messenger-0.1.0-SNAPSHOT.jar
 
 On Windows, use `mvnw.cmd` and set the same environment variables in PowerShell. The service binds to `127.0.0.1:8081` by default. Set `MESSENGER_BIND_ADDRESS` or `MESSENGER_PORT` to override it. The website proxy should forward `/messenger/` and `/api/messenger/` on the website origin. The service also redirects `/messenger` to `/messenger/`.
 
-Create a PostgreSQL database and give the Messenger role permission to create tables in its schema. Flyway applies `V1__messenger_profiles.sql` on startup. Keep subsequent migrations in `src/main/resources/db/migration` with increasing versions. A profile row is created on the first edit. Use the website's opaque string `user_id` to reference accounts, including users with no Messenger profile row.
+Create a PostgreSQL database and give the Messenger role permission to create tables in its schema. Flyway applies the migrations on startup. Keep subsequent migrations in `src/main/resources/db/migration` with increasing versions. A profile row is created on the first edit. Use the website's opaque string `user_id` to reference accounts, including users with no Messenger profile row.
 
 ## Browser and API
 
-`/messenger/` serves the profile sidebar. Insert future sidebar lists after `#messenger-profile` within `#messenger-sidebar`. The sibling `#messenger-pane` starts empty. The page clears private profile state when hidden or navigated away from and rechecks the session when shown, focused, or kept visible for 30 seconds.
+`/messenger/` serves the profile sidebar. The sidebar tabs show the message and contact lists below `#messenger-profile`. The sibling `#messenger-pane` starts empty. The page clears private profile state when hidden or navigated away from and rechecks the session when shown, focused, or kept visible for 30 seconds.
 
 Every protected request uses an HTTP GET to `${MESSENGER_WEBSITE_URL}/api/auth/session`. Messenger forwards the website session cookie (`introduceai_session` by default, configurable with `MESSENGER_WEBSITE_COOKIE`). It requires `authenticated: true`, a nonempty string `user_id` and `username`, and a future numeric `expires_at` in Unix seconds. Absent, revoked, and expired sessions return `401`. Upstream failures, timeouts, and invalid session responses return `503`. Handler methods read the verified identity with `@RequestAttribute(WebsiteSession.REQUEST_ATTRIBUTE) WebsiteSession session`.
 
@@ -27,9 +27,20 @@ Every protected request uses an HTTP GET to `${MESSENGER_WEBSITE_URL}/api/auth/s
 | PUT | `/api/messenger/profile` | JSON with both `nickname` (1–64 characters) and `signature` (0–160 characters). Returns the updated profile. |
 | GET | `/api/messenger/profile/avatar` | Returns the current account's PNG avatar, or `404` if none is set. |
 | PUT | `/api/messenger/profile/avatar` | Raw PNG or JPEG with its image content type. Up to 2 MiB and 2048 pixels per edge. The server stores a normalized PNG with a maximum edge of 512 pixels and returns the updated profile. |
+| POST | `/api/messenger/friend-requests` | JSON with target `user_id`. Returns the pair’s pending application. Java checks the target ID and obtains its name from the authenticated website directory. |
+| GET | `/api/messenger/friend-requests` | Returns `incoming` and `outgoing` arrays of pending applications for the current account. |
+| POST | `/api/messenger/friend-requests/{id}/accept` | The recipient accepts and creates a friendship. Returns the accepted application. |
+| POST | `/api/messenger/friend-requests/{id}/reject` | The recipient rejects. Returns the rejected application. |
+| GET | `/api/messenger/friends` | Returns the current account’s contacts as an array of `user_id`, `username`, and `nickname` objects. |
 
 Writes require `X-Messenger-User-Id` from the displayed profile. The server uses the header only to detect stale account state. A mismatch returns `409` and a missing write header returns `400`. Reads can also send the header to pin the expected account. API responses carry `Cache-Control: no-store`.
 
+An application has `id`, `sender_id`, `sender_username`, `recipient_id`, `recipient_username`, and `status`. Repeated sends, including crossed sends, return the original pending application for its recipient to decide. Repeating the same decision returns the recorded outcome. Trying to send to an existing friend or change a completed decision returns `409`. The contact pane uses the website’s paginated `GET /api/auth/users/search` directly.
+
+## Friend-pair transactions
+
+For private chats and relationship changes, inject `FriendPairLock` and call `acquire(actorId, peerId)` inside the operation’s `@Transactional` method. Use the returned `low()` and `high()` values to look up the unique row in `messenger_friendships(user_low, user_high)`. Acquire the pair lock before checking friendship or block state and hold it through the write. Apply the same ordering to blocking, unblocking, and invalidating pending rows in `messenger_friend_requests`, whose `user_low` and `user_high` columns are derived from the participants.
+
 ## Tests
 
-Set the database variables to a disposable PostgreSQL database and run `./mvnw -f messenger/pom.xml test`. Tests run the app on a random local port and provide their own HTTP website-session fixture. They exercise the browser entry point and public profile API through HTTP. To build the runnable JAR separately, use `./mvnw -f messenger/pom.xml package -DskipTests`.
+Set the database variables to a disposable PostgreSQL database and run `./mvnw -f messenger/pom.xml test`. Tests run the app on a random local port and provide their own HTTP website-session fixture. They exercise the browser entry point and public profile and friend APIs through HTTP. To build the runnable JAR separately, use `./mvnw -f messenger/pom.xml package -DskipTests`.
