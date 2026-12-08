@@ -28,7 +28,7 @@ class ConversationsController {
     @PostMapping
     ConversationsService.Summary open(@RequestAttribute(WebsiteSession.REQUEST_ATTRIBUTE) WebsiteSession actor,
                                       @RequestBody OpenConversation input) {
-        if (input.userId() == null || !input.userId().matches("[!-~]{1,256}") || input.userId().equals(actor.userId())) {
+        if (!WebsiteAccounts.isValidUserId(input.userId()) || input.userId().equals(actor.userId())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
         return conversations.open(actor.userId(), input.userId());

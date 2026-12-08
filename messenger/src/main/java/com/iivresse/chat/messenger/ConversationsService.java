@@ -52,12 +52,14 @@ class ConversationsService {
 
     private final JdbcClient jdbc;
     private final FriendPairLock pairLock;
-
+    private final FriendsService friends;
     private final ApplicationEventPublisher events;
 
-    ConversationsService(JdbcClient jdbc, FriendPairLock pairLock, ApplicationEventPublisher events) {
+    ConversationsService(JdbcClient jdbc, FriendPairLock pairLock, FriendsService friends,
+                         ApplicationEventPublisher events) {
         this.jdbc = jdbc;
         this.pairLock = pairLock;
+        this.friends = friends;
         this.events = events;
     }
 
@@ -95,9 +97,7 @@ class ConversationsService {
             }
             return prior.get();
         }
-        if (!jdbc.sql("""
-                SELECT EXISTS (SELECT 1 FROM messenger_friendships WHERE user_low = :low AND user_high = :high)
-                """).param("low", pair.low()).param("high", pair.high()).query(Boolean.class).single()) {
+        if (!friends.friendshipExists(pair)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
 

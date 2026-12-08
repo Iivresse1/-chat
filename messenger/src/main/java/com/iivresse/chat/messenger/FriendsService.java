@@ -31,15 +31,7 @@ class FriendsService {
     @Transactional
     public Application send(WebsiteSession actor, String target, String targetUsername) {
         var pair = locks.acquire(actor.userId(), target);
-        if (blocks.existsForPair(pair)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT);
-        }
-        boolean alreadyFriends = jdbc.sql("""
-                SELECT EXISTS (SELECT 1 FROM messenger_friendships WHERE user_low = :low AND user_high = :high)
-                """)
-                .param("low", pair.low()).param("high", pair.high())
-                .query(Boolean.class).single();
-        if (alreadyFriends) {
+        if (blocks.existsForPair(pair) || friendshipExists(pair)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT);
         }
         var pending = jdbc.sql("""
@@ -75,8 +67,12 @@ class FriendsService {
 
     @Transactional
     public Application decide(String recipient, UUID id, Decision decision) {
-        var initial = applicationForRecipient(id, recipient);
-        var pair = locks.acquire(initial.senderId(), recipient);
+        String sender = jdbc.sql("""
+                SELECT sender_id FROM messenger_friend_requests WHERE id = :id AND recipient_id = :recipient
+                """)
+                .param("id", id).param("recipient", recipient).query(String.class).optional()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        var pair = locks.acquire(sender, recipient);
         var application = applicationForRecipient(id, recipient);
         if (decision.status.equals(application.status())) {
             return application;
@@ -92,6 +88,14 @@ class FriendsService {
                 UPDATE messenger_friend_requests SET status = :status WHERE id = :id RETURNING *
                 """)
                 .param("id", id).param("status", decision.status).query(APPLICATION).single();
+    }
+
+    boolean friendshipExists(FriendPairLock.Pair pair) {
+        return jdbc.sql("""
+                SELECT EXISTS (SELECT 1 FROM messenger_friendships WHERE user_low = :low AND user_high = :high)
+                """)
+                .param("low", pair.low()).param("high", pair.high())
+                .query(Boolean.class).single();
     }
 
     private void createFriendship(FriendPairLock.Pair pair, Application application) {

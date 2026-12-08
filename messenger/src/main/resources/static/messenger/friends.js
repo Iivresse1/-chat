@@ -1,4 +1,4 @@
-import { addBlockAction, addDeleteFriendAction, readBlocks, renderBlocks } from './blocks.js';
+import { addBlockAction, addDeleteFriendAction, blocksUrl, renderBlocks } from './blocks.js';
 
 const requestsUrl = '/api/messenger/friend-requests';
 const byId = id => document.getElementById(id);
@@ -129,7 +129,7 @@ async function refresh(scope, message = '') {
     const [contactList, applications, blocked] = await Promise.all([
       read(scope, '/api/messenger/friends'),
       read(scope, requestsUrl),
-      readBlocks(scope, read)
+      read(scope, blocksUrl)
     ]);
     if (scope !== account || version !== scope.refreshVersion) return;
     const focused = document.activeElement;

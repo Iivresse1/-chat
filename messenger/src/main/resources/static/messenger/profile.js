@@ -217,6 +217,11 @@ function hideProfile() {
 }
 
 window.addEventListener('messenger:session-check', refreshProfile);
+const sessionChanges = new BroadcastChannel('website:session-changed');
+sessionChanges.addEventListener('message', () => {
+  hideProfile();
+  refreshProfile();
+});
 window.addEventListener('pageshow', refreshProfile);
 window.addEventListener('pagehide', hideProfile);
 window.addEventListener('focus', refreshProfile);

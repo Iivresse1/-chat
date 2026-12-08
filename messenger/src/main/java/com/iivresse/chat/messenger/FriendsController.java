@@ -30,7 +30,7 @@ class FriendsController {
                                     @RequestAttribute(WebsiteSessionFilter.COOKIE_ATTRIBUTE) String cookie,
                                     @RequestBody SendApplication input) {
         String target = input.userId();
-        if (target == null || !target.matches("[a-zA-Z0-9_-]{1,256}") || target.equals(actor.userId())) {
+        if (!WebsiteAccounts.isValidUserId(target) || target.equals(actor.userId())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
 

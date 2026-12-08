@@ -6,6 +6,8 @@ const pane = byId('messenger-pane');
 const recents = byId('conversation-recents');
 const recentStatus = byId('conversation-list-status');
 const timeFormat = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+const initialCatchUpDelay = 1000;
+const maxCatchUpDelay = 15_000;
 
 let account;
 let current;
@@ -35,13 +37,20 @@ async function request(scope, path, method = 'GET', body) {
 function setAccount(userId) {
   if ((account?.userId ?? null) !== userId) {
     account?.controller.abort();
-    account = userId ? { userId, controller: new AbortController(), listVersion: 0 } : undefined;
-    current = undefined;
+    account?.drafts.clear();
+    account = userId ? { userId, controller: new AbortController(), listVersion: 0, drafts: new Map() } : undefined;
+    closeView();
     pane.replaceChildren();
     recents.replaceChildren();
     recentStatus.textContent = '';
   }
   if (account && !byId('messenger-messages').hidden) refreshRecents(account);
+}
+
+function closeView() {
+  clearTimeout(current?.catchUpTimer);
+  current?.latestObserver?.disconnect();
+  current = undefined;
 }
 
 function sessionChanged(scope, error) {
@@ -101,7 +110,8 @@ async function refreshRecents(scope) {
 
 async function open(scope, conversation, contact) {
   if (scope !== account) return;
-  const view = { scope, conversation };
+  closeView();
+  const view = { scope, conversation, catchUpDelay: initialCatchUpDelay };
   current = view;
   const status = element('p', '正在打开会话…');
   status.className = 'conversation-opening';
@@ -134,6 +144,16 @@ function renderConversation(view) {
   view.form = panel.querySelector('form');
   view.input = panel.querySelector('textarea');
   view.sendButton = panel.querySelector('[type=submit]');
+  view.draft = view.scope.drafts.get(conversation.id);
+  if (view.draft) view.input.value = view.draft.text;
+  view.latestObserver = new IntersectionObserver(entries => {
+    if (view !== current) return;
+    for (const entry of entries) {
+      if (entry.target !== view.list.lastElementChild) continue;
+      view.latestVisible = entry.intersectionRatio > 0;
+    }
+    markLatestRead(view);
+  }, { threshold: 0.001 });
   pane.replaceChildren(panel);
   updateComposer(view);
   view.older.addEventListener('click', () => loadHistory(view, view.oldestCursor));
@@ -171,6 +191,7 @@ async function loadHistory(view, before) {
     if (!before) view.refreshPending = true;
     return;
   }
+  if (!before) clearTimeout(view.catchUpTimer);
   const previousHeight = view.list.scrollHeight;
   const previousTop = view.list.scrollTop;
   view.loading = true;
@@ -187,11 +208,20 @@ async function loadHistory(view, before) {
       view.older.hidden = !page.has_more;
     } else {
       await catchUp(view, path);
-      if (view === current) refreshRecents(view.scope);
+      if (view === current) {
+        view.catchUpDelay = initialCatchUpDelay;
+        markLatestRead(view);
+        refreshRecents(view.scope);
+      }
     }
     if (view === current) view.status.textContent = view.list.children.length ? '' : '暂无消息';
   } catch (error) {
-    if (view === current && !sessionChanged(view.scope, error)) view.status.textContent = '暂时无法读取消息，请刷新。';
+    if (view !== current || sessionChanged(view.scope, error)) return;
+    view.status.textContent = '暂时无法读取消息，请刷新。';
+    if (!before && (error instanceof TypeError || error.status === 408 || error.status === 429 || error.status >= 500)) {
+      view.catchUpTimer = setTimeout(() => loadHistory(view), view.catchUpDelay);
+      view.catchUpDelay = Math.min(view.catchUpDelay * 2, maxCatchUpDelay);
+    }
   } finally {
     if (view === current) {
       view.loading = false;
@@ -205,25 +235,43 @@ async function loadHistory(view, before) {
 }
 
 async function catchUp(view, path) {
-  const followLatest = view.latestCursor === undefined
-    || view.list.scrollHeight - view.list.scrollTop - view.list.clientHeight <= 24;
   let more;
   do {
     const initial = view.latestCursor === undefined;
     const query = initial ? '' : '?after=' + view.latestCursor;
     const page = await request(view.scope, path + '/messages' + query);
     if (view !== current) return;
+    const followLatest = initial || view.list.scrollHeight - view.list.scrollTop - view.list.clientHeight <= 24;
+    const previousLatest = view.list.lastElementChild;
     view.list.append(...page.messages.map(message => renderMessage(view, message)));
     view.oldestCursor ??= page.messages[0]?.cursor;
     if (initial) view.older.hidden = !page.has_more;
     view.latestCursor = page.messages.at(-1)?.cursor ?? view.latestCursor ?? 0;
     if (followLatest) view.list.scrollTop = view.list.scrollHeight;
+    if (page.messages.length) {
+      if (previousLatest) view.latestObserver.unobserve(previousLatest);
+      view.latestVisible = false;
+      view.latestObserver.observe(view.list.lastElementChild);
+    }
     more = !initial && page.has_more;
   } while (more);
-  if (view.latestCursor > (view.readCursor ?? 0)) {
-    const position = await request(view.scope, path + '/read', 'PUT', { cursor: view.latestCursor });
+}
+
+async function markLatestRead(view) {
+  const cursor = view.latestCursor;
+  if (view !== current || document.hidden || !view.latestVisible || view.reading || !(cursor > (view.readCursor ?? 0))) return;
+  view.reading = true;
+  try {
+    const path = conversationsUrl + '/' + view.conversation.id + '/read';
+    const position = await request(view.scope, path, 'PUT', { cursor });
     view.readCursor = position.read_cursor;
+    if (view === current) refreshRecents(view.scope);
+  } catch (error) {
+    sessionChanged(view.scope, error);
+  } finally {
+    view.reading = false;
   }
+  if (view.latestCursor !== cursor) markLatestRead(view);
 }
 
 async function sendMessage(view) {
@@ -234,20 +282,24 @@ async function sendMessage(view) {
     view.input.focus();
     return;
   }
-  if (view.draft?.text !== text) view.draft = { text, client_message_id: crypto.randomUUID() };
+  const { scope, conversation: { id } } = view;
+  const previous = scope.drafts.get(id);
+  const draft = previous?.text === text ? previous : { text, client_message_id: crypto.randomUUID() };
+  view.draft = draft;
+  scope.drafts.set(id, draft);
   view.sending = true;
   view.input.readOnly = true;
   view.status.textContent = '正在发送…';
   updateComposer(view);
-  const path = conversationsUrl + '/' + view.conversation.id + '/messages';
+  const path = conversationsUrl + '/' + id + '/messages';
   try {
-    await request(view.scope, path, 'POST', view.draft);
-    if (view !== current) return;
-    view.input.value = '';
-    view.draft = undefined;
-    await loadHistory(view);
+    await request(scope, path, 'POST', draft);
+    if (scope !== account || scope.drafts.get(id) !== draft) return;
+    scope.drafts.delete(id);
+    if (current?.draft === draft && current.input.value === draft.text) current.input.value = '';
+    if (current === view || (current?.conversation?.id === id && !current.sending)) await loadHistory(current);
   } catch (error) {
-    if (view !== current || sessionChanged(view.scope, error)) return;
+    if (sessionChanged(scope, error) || view !== current) return;
     if (error.status === 403) {
       view.conversation.can_send = false;
       refreshRecents(view.scope);

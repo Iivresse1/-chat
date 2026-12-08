@@ -1,8 +1,4 @@
-const blocksUrl = '/api/messenger/blocks';
-
-export function readBlocks(scope, read) {
-  return read(scope, blocksUrl);
-}
+export const blocksUrl = '/api/messenger/blocks';
 
 export function addBlockAction(item, userId, name, addAction, mutate) {
   addAction(item, '拉黑', name, button => {

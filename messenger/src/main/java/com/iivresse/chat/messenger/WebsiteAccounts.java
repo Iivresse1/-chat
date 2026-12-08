@@ -15,9 +15,12 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.regex.Pattern;
 
 @Component
 final class WebsiteAccounts {
+    private static final Pattern USER_ID = Pattern.compile("[a-zA-Z0-9_-]{1,256}");
+
     private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
     private final ObjectMapper json;
     private final String baseUrl;
@@ -55,7 +58,7 @@ final class WebsiteAccounts {
         JsonNode id = body.path("user_id");
         JsonNode username = body.path("username");
         JsonNode expiry = body.path("expires_at");
-        if (!id.isTextual() || !id.textValue().matches("[!-~]{1,256}")
+        if (!isValidUserId(id.textValue())
                 || !username.isTextual() || username.textValue().isBlank()
                 || !expiry.isNumber() || !Double.isFinite(expiry.doubleValue())) {
             throw new IOException("Invalid authenticated website session");
@@ -65,6 +68,10 @@ final class WebsiteAccounts {
             return null;
         }
         return new WebsiteSession(id.textValue(), username.textValue());
+    }
+
+    static boolean isValidUserId(String userId) {
+        return userId != null && USER_ID.matcher(userId).matches();
     }
 
     String requireUsername(String userId, String cookie) {

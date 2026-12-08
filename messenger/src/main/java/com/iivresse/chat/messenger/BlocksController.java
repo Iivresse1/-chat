@@ -55,7 +55,7 @@ class BlocksController {
     }
 
     private static void validateTarget(WebsiteSession actor, String target) {
-        if (!target.matches("[a-zA-Z0-9_-]{1,256}") || target.equals(actor.userId())) {
+        if (!WebsiteAccounts.isValidUserId(target) || target.equals(actor.userId())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
     }
