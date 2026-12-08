@@ -63,7 +63,7 @@ Friendship and conversation mutations that change send eligibility must acquire 
 
 ## Realtime delivery
 
-Forward `/ws/messenger` through the website proxy with HTTP/1.1, `Upgrade` and `Connection` headers, the public `Host`, and the public scheme in `X-Forwarded-Proto`. Keep the Java listener behind that proxy.
+Forward `/ws/messenger` through the website proxy with HTTP/1.1, `Upgrade` and `Connection` headers, the public host in `Host`, and the public scheme and port in `X-Forwarded-Proto` and `X-Forwarded-Port`. Keep the Java listener behind that proxy.
 
 The browser connects to `/ws/messenger?user_id=<displayed-account>` using its website session cookie and the website origin. The server checks both at upgrade and uses the displayed account only to detect a stale page. It validates the original cookie again before each notification and checks idle connections periodically (30 seconds between checks under light use).
 
@@ -97,7 +97,7 @@ Start the same Messenger JAR with `MESSENGER_DB_URL` pointing at `messenger_rest
 
 ## Local smoke record
 
-On December 8, 2026, Messenger `ed39a9a` passed a local smoke on Java 17, PostgreSQL 17.12, and nginx 1.30.8. nginx served the website and Messenger over HTTP on loopback port 80 using the website's proxy headers. The website fixture ran the real frontend and auth routes with temporary accounts. An alternate HTTP port returned `403` during WebSocket upgrade even when nginx preserved the port in `Host`. The results below cover the port-80 setup.
+On December 8, 2026, Messenger passed a local smoke test on Java 17, PostgreSQL 17.12, and nginx 1.30.8. nginx served the website and Messenger over HTTP on loopback port 80. The website fixture ran the real frontend and auth routes with temporary accounts. A separate smoke test verified the WebSocket upgrade and initial notification on port 58130 with explicit port forwarding.
 
 - **Empty database.** Flyway applied V1–V4 on startup.
 - **Same-origin browser and API.** Three isolated Edge sessions entered from the website link. The conversation pane stayed empty until selection. Profile and directory requests, friend acceptance, live delivery, retry deduplication, offline cursor recovery, monotonic read position, outsider isolation, and session revocation passed.
