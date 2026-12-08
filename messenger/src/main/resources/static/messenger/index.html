@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="/messenger/profile.css">
   <link rel="stylesheet" href="/messenger/friends.css">
   <link rel="stylesheet" href="/messenger/conversations.css">
+  <link rel="stylesheet" href="/messenger/blocks.css">
   <script type="module" src="/messenger/friends.js"></script>
   <script type="module" src="/messenger/conversations.js"></script>
   <script type="module" src="/messenger/profile.js"></script>
@@ -68,6 +69,10 @@
         <ul id="friend-outgoing" class="friend-list"></ul>
         <h2>好友</h2>
         <ul id="friend-contacts" class="friend-list"></ul>
+        <details class="messenger-blocks" id="messenger-blocks">
+          <summary>黑名单</summary>
+          <ul id="blocked-contacts" class="friend-list"></ul>
+        </details>
       </section>
     </div>
   </aside>

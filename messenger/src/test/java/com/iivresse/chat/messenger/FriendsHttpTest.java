@@ -48,6 +48,99 @@ class FriendsHttpTest {
     }
 
     @Test
+    void eitherFriendCanDeleteTheRelationshipAndBothCanApplyAgain() throws Exception {
+        var alice = account("alice");
+        var bob = account("bob");
+        var original = payload(send(alice, bob.id()), 200);
+        String accept = REQUESTS + "/" + original.path("id").asText() + "/accept";
+        payload(post(accept, bob, ""), 200);
+
+        String friendship = "/api/messenger/friends/" + alice.id();
+        assertThat(client.send(request(friendship, bob).DELETE().build(),
+                HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(204);
+        assertThat(client.send(request(friendship, bob).DELETE().build(),
+                HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(204);
+        assertThat(payload(get("/api/messenger/friends", alice), 200)).isEmpty();
+        assertThat(payload(get("/api/messenger/friends", bob), 200)).isEmpty();
+        assertThat(payload(post(accept, bob, ""), 200).path("status").asText()).isEqualTo("accepted");
+        assertThat(payload(get("/api/messenger/friends", bob), 200)).isEmpty();
+        assertThat(payload(send(bob, alice.id()), 200).path("id")).isNotEqualTo(original.path("id"));
+    }
+
+    @Test
+    void reciprocalBlocksArePrivateAndOnlyTheirOwnersCanRemoveThem() throws Exception {
+        var alice = account("alice");
+        var bob = account("bob");
+        var carol = account("carol");
+        var pending = payload(send(alice, bob.id()), 200);
+        String accept = REQUESTS + "/" + pending.path("id").asText() + "/accept";
+
+        assertThat(changeBlock("PUT", bob, alice.id()).statusCode()).isEqualTo(204);
+        assertThat(changeBlock("PUT", bob, alice.id()).statusCode()).isEqualTo(204);
+        assertThat(payload(get(REQUESTS, bob), 200).path("incoming")).isEmpty();
+        assertThat(payload(get(REQUESTS, alice), 200).path("outgoing")).isEmpty();
+        assertThat(post(accept, bob, "").statusCode()).isEqualTo(409);
+        assertThat(send(alice, bob.id()).statusCode()).isEqualTo(409);
+        assertThat(send(bob, alice.id()).statusCode()).isEqualTo(409);
+
+        assertThat(payload(get("/api/messenger/blocks", alice), 200)).isEmpty();
+        assertThat(payload(get("/api/messenger/blocks", bob), 200)).hasSize(1);
+        assertThat(payload(get("/api/messenger/blocks", bob), 200).get(0).path("user_id").asText())
+                .isEqualTo(alice.id());
+        assertThat(changeBlock("PUT", alice, bob.id()).statusCode()).isEqualTo(204);
+        assertThat(changeBlock("DELETE", carol, bob.id()).statusCode()).isEqualTo(204);
+        assertThat(changeBlock("DELETE", bob, alice.id()).statusCode()).isEqualTo(204);
+        assertThat(send(alice, bob.id()).statusCode()).isEqualTo(409);
+        assertThat(send(bob, alice.id()).statusCode()).isEqualTo(409);
+        assertThat(changeBlock("DELETE", alice, bob.id()).statusCode()).isEqualTo(204);
+        assertThat(post(accept, bob, "").statusCode()).isEqualTo(409);
+        assertThat(payload(get("/api/messenger/friends", alice), 200)).isEmpty();
+        var fresh = payload(send(bob, alice.id()), 200);
+        assertThat(fresh.path("id")).isNotEqualTo(pending.path("id"));
+        payload(post(REQUESTS + "/" + fresh.path("id").asText() + "/accept", alice, ""), 200);
+        assertThat(changeBlock("PUT", alice, bob.id()).statusCode()).isEqualTo(204);
+        assertThat(payload(get("/api/messenger/friends", alice), 200)).isEmpty();
+        assertThat(payload(get("/api/messenger/friends", bob), 200)).isEmpty();
+    }
+
+    @Test
+    void concurrentApplicationAndBlockLeaveNoPendingRequestAfterUnblocking() throws Exception {
+        var alice = account("alice");
+        var bob = account("bob");
+        var apply = client.sendAsync(postRequest(REQUESTS, alice, target(bob.id())),
+                HttpResponse.BodyHandlers.ofString());
+        var block = client.sendAsync(request("/api/messenger/blocks/" + alice.id(), bob)
+                .PUT(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
+
+        var application = apply.join();
+        assertThat(application.statusCode()).isIn(200, 409);
+        assertThat(block.join().statusCode()).isEqualTo(204);
+        assertThat(changeBlock("DELETE", bob, alice.id()).statusCode()).isEqualTo(204);
+        assertThat(payload(get(REQUESTS, bob), 200).path("incoming")).isEmpty();
+        if (application.statusCode() == 200) {
+            String requestId = payload(application, 200).path("id").asText();
+            assertThat(post(REQUESTS + "/" + requestId + "/accept", bob, "").statusCode()).isEqualTo(409);
+        }
+        assertThat(payload(send(alice, bob.id()), 200).path("status").asText()).isEqualTo("pending");
+    }
+
+    @Test
+    void validatesBlockTargetAndRequiresWebsiteSession() throws Exception {
+        var alice = account("alice");
+        var bob = account("bob");
+        assertThat(changeBlock("PUT", alice, alice.id()).statusCode()).isEqualTo(400);
+        assertThat(changeBlock("PUT", alice, UUID.randomUUID().toString()).statusCode()).isEqualTo(404);
+        assertThat(changeBlock("PUT", null, bob.id()).statusCode()).isEqualTo(401);
+        assertThat(get("/api/messenger/blocks", null).statusCode()).isEqualTo(401);
+    }
+
+    private HttpResponse<String> changeBlock(String method, Account actor, String targetId) throws Exception {
+        var request = request("/api/messenger/blocks/" + targetId, actor)
+                .method(method, HttpRequest.BodyPublishers.noBody()).build();
+        return client.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test
     void applicationUsesVerifiedWebsiteNamesAndIsVisibleOnlyToItsParticipants() throws Exception {
         var alice = account("alice");
         var bob = account("bob");

@@ -1,0 +1,10 @@
+.messenger-blocks {
+  margin-block-start: 1.25rem;
+}
+
+.messenger-blocks summary {
+  min-block-size: 2.75rem;
+  padding-block: 0.625rem;
+  cursor: pointer;
+  font-weight: 600;
+}

@@ -69,6 +69,19 @@ The browser connects to `/ws/messenger?user_id=<displayed-account>` using its we
 
 The socket emits `{"type":"messages_changed"}` after registration and when a new message commits for either participant. Notifications may coalesce. On each notification the page refreshes recents and retrieves newer messages through `GET /api/messenger/conversations/{id}/messages?after=<cursor>`. The HTTP endpoints enforce membership and store the read cursor.
 
+## Friend deletion and blocks
+
+These routes use the same website session and account header as the conversation API.
+
+| Method | Path | Contract |
+| --- | --- | --- |
+| DELETE | `/api/messenger/friends/{userId}` | Removes the friendship for both accounts. Returns `204`, including on repeat. |
+| GET | `/api/messenger/blocks` | Returns only the caller's outgoing blocks, each with `user_id` and `username`. |
+| PUT | `/api/messenger/blocks/{userId}` | Blocks the website user, removes any friendship, and cancels pending requests for the pair in one transaction. Returns `204`. |
+| DELETE | `/api/messenger/blocks/{userId}` | Removes the caller's block, if present. Returns `204`. |
+
+Requests in either direction return `409` while at least one block exists. Cancelled requests cannot be accepted after unblocking. The two participants can still read their history and resume the same conversation after a new request is accepted.
+
 ## Tests
 
 Set the database variables to a disposable PostgreSQL database and run `./mvnw -f messenger/pom.xml test`. Tests run the app on a random local port and provide their own HTTP website-session fixture. They exercise the public HTTP and WebSocket endpoints, including cursor recovery and session revocation. To build the runnable JAR separately, use `./mvnw -f messenger/pom.xml package -DskipTests`.

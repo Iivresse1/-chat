@@ -20,15 +20,20 @@ class FriendsService {
 
     private final JdbcClient jdbc;
     private final FriendPairLock locks;
+    private final BlocksService blocks;
 
-    FriendsService(JdbcClient jdbc, FriendPairLock locks) {
+    FriendsService(JdbcClient jdbc, FriendPairLock locks, BlocksService blocks) {
         this.jdbc = jdbc;
         this.locks = locks;
+        this.blocks = blocks;
     }
 
     @Transactional
     public Application send(WebsiteSession actor, String target, String targetUsername) {
         var pair = locks.acquire(actor.userId(), target);
+        if (blocks.existsForPair(pair)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT);
+        }
         boolean alreadyFriends = jdbc.sql("""
                 SELECT EXISTS (SELECT 1 FROM messenger_friendships WHERE user_low = :low AND user_high = :high)
                 """)

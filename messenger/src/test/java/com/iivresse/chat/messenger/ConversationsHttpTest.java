@@ -127,6 +127,42 @@ class ConversationsHttpTest {
         assertThat(get(CONVERSATIONS, alice).get(0).path("unread_count").asLong()).isEqualTo(1);
     }
 
+    @Test
+    void historySurvivesDeletionAndBlockingAndRefriendingReusesTheConversation() throws Exception {
+        var alice = account("alice");
+        var bob = account("bob");
+        var carol = account("carol");
+        befriend(alice, bob);
+        String path = conversationPath(alice, bob);
+        var original = message(path, alice, "before the friendship ended");
+
+        assertThat(send("DELETE", "/api/messenger/friends/" + alice, bob, null).statusCode()).isEqualTo(204);
+        assertReadOnlyHistory(path, alice, bob, original);
+        befriend(bob, alice);
+        assertThat(conversationPath(bob, alice)).isEqualTo(path);
+        assertThat(send("PUT", "/api/messenger/blocks/" + bob, alice, null).statusCode()).isEqualTo(204);
+        assertReadOnlyHistory(path, alice, bob, original);
+        assertThat(send("GET", path + "/messages", carol, null).statusCode()).isEqualTo(404);
+
+        assertThat(send("DELETE", "/api/messenger/blocks/" + bob, alice, null).statusCode()).isEqualTo(204);
+        assertReadOnlyHistory(path, alice, bob, original);
+        befriend(alice, bob);
+        assertThat(conversationPath(alice, bob)).isEqualTo(path);
+        assertThat(conversationPath(bob, alice)).isEqualTo(path);
+        var followup = message(path, bob, "after refriending");
+        assertThat(followup.path("cursor").asLong()).isEqualTo(2);
+        assertThat(get(path + "/messages", alice).path("messages")).containsExactly(original, followup);
+    }
+
+    private void assertReadOnlyHistory(String path, String alice, String bob, JsonNode original) throws Exception {
+        for (String participant : new String[]{alice, bob}) {
+            assertThat(get(CONVERSATIONS, participant).get(0).path("can_send").asBoolean()).isFalse();
+            assertThat(get(path + "/messages", participant).path("messages")).containsExactly(original);
+            var draft = Map.of("client_message_id", UUID.randomUUID().toString(), "text", "cannot send");
+            assertThat(send("POST", path + "/messages", participant, draft).statusCode()).isEqualTo(403);
+        }
+    }
+
     private JsonNode message(String path, String sender, String text) throws Exception {
         return ok(send("POST", path + "/messages", sender,
                 Map.of("client_message_id", UUID.randomUUID().toString(), "text", text)));

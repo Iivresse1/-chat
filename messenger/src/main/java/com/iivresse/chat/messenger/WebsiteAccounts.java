@@ -3,7 +3,10 @@ package com.iivresse.chat.messenger;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.stereotype.Component;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
 import java.net.URI;
@@ -64,7 +67,23 @@ final class WebsiteAccounts {
         return new WebsiteSession(id.textValue(), username.textValue());
     }
 
-    DirectoryUser user(String userId, String cookie) throws IOException, InterruptedException {
+    String requireUsername(String userId, String cookie) {
+        DirectoryUser user;
+        try {
+            user = user(userId, cookie);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, null, exception);
+        } catch (IOException exception) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, null, exception);
+        }
+        if (user.status() != 200) {
+            throw new ResponseStatusException(HttpStatusCode.valueOf(user.status()));
+        }
+        return user.username();
+    }
+
+    private DirectoryUser user(String userId, String cookie) throws IOException, InterruptedException {
         var response = get("/api/auth/users/" + userId, cookie);
         if (response.statusCode() == 401 || response.statusCode() == 404) {
             return new DirectoryUser(response.statusCode(), null);
@@ -90,5 +109,5 @@ final class WebsiteAccounts {
         return client.send(request, HttpResponse.BodyHandlers.ofByteArray());
     }
 
-    record DirectoryUser(int status, String username) {}
+    private record DirectoryUser(int status, String username) {}
 }

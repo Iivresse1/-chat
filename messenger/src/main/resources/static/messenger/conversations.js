@@ -270,6 +270,9 @@ window.addEventListener('messenger:messages-changed', event => {
   if (current?.list) loadHistory(current);
   else refreshRecents(account);
 });
+window.addEventListener('messenger:relationships-changed', () => {
+  if (account) refreshRecents(account);
+});
 window.addEventListener('messenger:open-contact', event => {
   if (account?.userId === event.detail.userId) open(account, undefined, event.detail.contact);
 });
