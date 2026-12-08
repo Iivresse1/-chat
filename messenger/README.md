@@ -61,8 +61,14 @@ Unread counts include only messages from the other participant after the caller'
 
 Friendship and conversation mutations that change send eligibility must acquire `FriendPairLock.acquire(userA, userB)` within the same transaction before checking or changing friendship state. Conversation history has no foreign key to the friendship row.
 
-Live delivery can subscribe to `MessageCommitted` using `@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)`. The event carries the conversation ID, message ID, cursor, sender ID and recipient ID. An idempotent retry returns the original message without publishing another event. Subscribers should use the HTTP catch-up cursor to recover missed messages.
+## Realtime delivery
+
+Forward `/ws/messenger` through the website proxy with HTTP/1.1 upgrade headers, the public host, and the public scheme in `X-Forwarded-Proto`. Keep the Java listener behind that proxy.
+
+The browser connects to `/ws/messenger?user_id=<displayed-account>` using its website session cookie and the website origin. The server checks both at upgrade and uses the displayed account only to detect a stale page. It validates the original cookie again before each notification and checks idle connections periodically (30 seconds between checks under light use).
+
+The socket emits `{"type":"messages_changed"}` after registration and when a new message commits for either participant. Notifications may coalesce. On each notification the page refreshes recents and retrieves newer messages through `GET /api/messenger/conversations/{id}/messages?after=<cursor>`. The HTTP endpoints enforce membership and store the read cursor.
 
 ## Tests
 
-Set the database variables to a disposable PostgreSQL database and run `./mvnw -f messenger/pom.xml test`. Tests run the app on a random local port and provide their own HTTP website-session fixture. They exercise the browser entry point and public profile and friend APIs through HTTP. To build the runnable JAR separately, use `./mvnw -f messenger/pom.xml package -DskipTests`.
+Set the database variables to a disposable PostgreSQL database and run `./mvnw -f messenger/pom.xml test`. Tests run the app on a random local port and provide their own HTTP website-session fixture. They exercise the public HTTP and WebSocket endpoints, including cursor recovery and session revocation. To build the runnable JAR separately, use `./mvnw -f messenger/pom.xml package -DskipTests`.

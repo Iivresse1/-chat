@@ -1,3 +1,5 @@
+import './realtime.js';
+
 const conversationsUrl = '/api/messenger/conversations';
 const byId = id => document.getElementById(id);
 const pane = byId('messenger-pane');
@@ -164,7 +166,11 @@ function renderMessage(view, message) {
 }
 
 async function loadHistory(view, before) {
-  if (view !== current || view.loading) return;
+  if (view !== current) return;
+  if (view.loading) {
+    if (!before) view.refreshPending = true;
+    return;
+  }
   const previousHeight = view.list.scrollHeight;
   const previousTop = view.list.scrollTop;
   view.loading = true;
@@ -172,31 +178,51 @@ async function loadHistory(view, before) {
   updateComposer(view);
   const path = conversationsUrl + '/' + view.conversation.id;
   try {
-    const page = await request(view.scope, path + '/messages' + (before ? '?before=' + before : ''));
-    if (view !== current) return;
-    const rows = page.messages.map(message => renderMessage(view, message));
     if (before) {
-      view.list.prepend(...rows);
+      const page = await request(view.scope, path + '/messages?before=' + before);
+      if (view !== current) return;
+      view.list.prepend(...page.messages.map(message => renderMessage(view, message)));
       view.list.scrollTop = previousTop + view.list.scrollHeight - previousHeight;
+      view.oldestCursor = page.messages[0]?.cursor ?? view.oldestCursor;
+      view.older.hidden = !page.has_more;
     } else {
-      view.list.replaceChildren(...rows);
-      view.list.scrollTop = view.list.scrollHeight;
-    }
-    view.oldestCursor = page.messages[0]?.cursor ?? view.oldestCursor;
-    view.older.hidden = !page.has_more;
-    view.status.textContent = view.list.children.length ? '' : '暂无消息';
-    if (!before) {
-      const latest = page.messages.at(-1);
-      if (latest) await request(view.scope, path + '/read', 'PUT', { cursor: latest.cursor });
+      await catchUp(view, path);
       if (view === current) refreshRecents(view.scope);
     }
+    if (view === current) view.status.textContent = view.list.children.length ? '' : '暂无消息';
   } catch (error) {
     if (view === current && !sessionChanged(view.scope, error)) view.status.textContent = '暂时无法读取消息，请刷新。';
   } finally {
     if (view === current) {
       view.loading = false;
       updateComposer(view);
+      if (view.refreshPending) {
+        view.refreshPending = false;
+        loadHistory(view);
+      }
     }
+  }
+}
+
+async function catchUp(view, path) {
+  const followLatest = view.latestCursor === undefined
+    || view.list.scrollHeight - view.list.scrollTop - view.list.clientHeight <= 24;
+  let more;
+  do {
+    const initial = view.latestCursor === undefined;
+    const query = initial ? '' : '?after=' + view.latestCursor;
+    const page = await request(view.scope, path + '/messages' + query);
+    if (view !== current) return;
+    view.list.append(...page.messages.map(message => renderMessage(view, message)));
+    view.oldestCursor ??= page.messages[0]?.cursor;
+    if (initial) view.older.hidden = !page.has_more;
+    view.latestCursor = page.messages.at(-1)?.cursor ?? view.latestCursor ?? 0;
+    if (followLatest) view.list.scrollTop = view.list.scrollHeight;
+    more = !initial && page.has_more;
+  } while (more);
+  if (view.latestCursor > (view.readCursor ?? 0)) {
+    const position = await request(view.scope, path + '/read', 'PUT', { cursor: view.latestCursor });
+    view.readCursor = position.read_cursor;
   }
 }
 
@@ -239,6 +265,11 @@ async function sendMessage(view) {
 }
 
 window.addEventListener('messenger:account', event => setAccount(event.detail));
+window.addEventListener('messenger:messages-changed', event => {
+  if (account?.userId !== event.detail) return;
+  if (current?.list) loadHistory(current);
+  else refreshRecents(account);
+});
 window.addEventListener('messenger:open-contact', event => {
   if (account?.userId === event.detail.userId) open(account, undefined, event.detail.contact);
 });

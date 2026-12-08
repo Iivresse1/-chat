@@ -24,7 +24,8 @@ final class WebsiteSessionFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !request.getRequestURI().startsWith("/api/messenger/");
+        String path = request.getRequestURI();
+        return !path.startsWith("/api/messenger/") && !MessengerWebSocketConfig.PATH.equals(path);
     }
 
     @Override
