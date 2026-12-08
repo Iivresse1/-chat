@@ -13,13 +13,13 @@ java -jar messenger/target/messenger-0.1.0-SNAPSHOT.jar
 
 On Windows, use `mvnw.cmd` and set the same environment variables in PowerShell. The service binds to `127.0.0.1:8081` by default. Set `MESSENGER_BIND_ADDRESS` or `MESSENGER_PORT` to override it. On the website origin, proxy `/messenger/`, `/api/messenger/`, and `/ws/messenger` to Messenger. Route the website entry point and `/api/auth/` to the website. Messenger itself redirects `/messenger` to `/messenger/`.
 
-Keep subsequent migrations in `src/main/resources/db/migration` with increasing versions. A profile row is created on the first edit. Use the website's opaque string `user_id` to reference accounts, including users with no Messenger profile row.
+Keep subsequent migrations in `src/main/resources/db/migration` with increasing versions. A profile row is created on the first edit. Reference accounts by the website's opaque, URL-safe `user_id`, including users with no Messenger profile row. The website generates hexadecimal IDs. Messenger accepts IDs of 1 to 256 ASCII letters, digits, underscores or hyphens.
 
 ## Browser and API
 
 `/messenger/` serves the profile sidebar. The sidebar tabs show the message and contact lists below `#messenger-profile`. The sibling `#messenger-pane` starts empty. The page clears private profile state when hidden or navigated away from and rechecks the session when shown, focused, or kept visible for 30 seconds.
 
-Every protected request uses an HTTP GET to `${MESSENGER_WEBSITE_URL}/api/auth/session`. Messenger forwards the website session cookie (`introduceai_session` by default, configurable with `MESSENGER_WEBSITE_COOKIE`). It requires `authenticated: true`, a nonempty string `user_id` and `username`, and a future numeric `expires_at` in Unix seconds. Absent, revoked, and expired sessions return `401`. Upstream failures, timeouts, and invalid session responses return `503`. Handler methods read the verified identity with `@RequestAttribute(WebsiteSession.REQUEST_ATTRIBUTE) WebsiteSession session`.
+Every protected request uses an HTTP GET to `${MESSENGER_WEBSITE_URL}/api/auth/session`. Messenger forwards the website session cookie (`introduceai_session` by default, configurable with `MESSENGER_WEBSITE_COOKIE`). It requires `authenticated: true`, a valid `user_id`, a nonempty `username`, and a future numeric `expires_at` in Unix seconds. Absent, revoked, and expired sessions return `401`. Upstream failures, timeouts, and invalid session responses return `503`. Handler methods read the verified identity with `@RequestAttribute(WebsiteSession.REQUEST_ATTRIBUTE) WebsiteSession session`.
 
 | Method | Path | Contract |
 | --- | --- | --- |
