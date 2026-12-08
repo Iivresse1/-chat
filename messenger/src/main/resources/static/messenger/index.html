@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>聊天室</title>
+  <link rel="stylesheet" href="/messenger/profile.css">
+  <link rel="stylesheet" href="/messenger/friends.css">
+  <link rel="stylesheet" href="/messenger/conversations.css">
+  <link rel="stylesheet" href="/messenger/blocks.css">
+  <script type="module" src="/messenger/friends.js"></script>
+  <script type="module" src="/messenger/conversations.js"></script>
+  <script type="module" src="/messenger/profile.js"></script>
+</head>
+<body>
+  <aside id="messenger-sidebar" aria-label="聊天室侧栏">
+    <header class="sidebar-header">
+      <h1>聊天室</h1>
+      <a href="/">返回网站</a>
+    </header>
+    <section id="messenger-profile" aria-label="我的资料">
+      <div id="profile-card" hidden>
+        <div class="identity">
+          <span id="profile-initial" class="avatar" aria-hidden="true"></span>
+          <img id="profile-avatar" class="avatar" width="56" height="56" alt="我的头像" hidden>
+          <div class="identity-text">
+            <h2 id="profile-name"></h2>
+            <p id="profile-username"></p>
+          </div>
+        </div>
+        <p id="profile-signature" class="signature" hidden></p>
+        <button id="edit-profile" type="button">编辑资料</button>
+      </div>
+      <p id="profile-status" role="status">正在读取资料…</p>
+      <button id="retry-profile" type="button" hidden>重试</button>
+    </section>
+    <div id="messenger-lists" hidden>
+      <nav class="messenger-list-nav" aria-label="侧栏列表">
+        <button id="show-messages" type="button" aria-pressed="true" aria-controls="messenger-messages">消息</button>
+        <button id="show-contacts" type="button" aria-pressed="false" aria-controls="messenger-contacts">联系人</button>
+      </nav>
+      <section id="messenger-messages" aria-label="消息">
+        <button id="refresh-conversations" type="button" aria-label="刷新最近会话">刷新</button>
+        <p id="conversation-list-status" role="status">正在读取会话…</p>
+        <ul id="conversation-recents" aria-label="最近会话"></ul>
+      </section>
+      <section id="messenger-contacts" aria-label="联系人" hidden>
+        <form id="friend-search">
+          <label for="friend-query">按网站用户名查找</label>
+          <div class="friend-search-controls">
+            <input id="friend-query" name="q" type="search" maxlength="128" required>
+            <button type="submit">查找</button>
+          </div>
+        </form>
+        <p id="friend-search-status" role="status"></p>
+        <ul id="friend-results" aria-label="查找结果" class="friend-list"></ul>
+        <div class="friend-pagination" hidden>
+          <button id="friend-previous" type="button">上一页</button>
+          <button id="friend-next" type="button">下一页</button>
+        </div>
+        <div class="contact-heading">
+          <h2>好友申请</h2>
+          <button id="refresh-friends" type="button" aria-label="刷新联系人和好友申请">刷新</button>
+        </div>
+        <p id="friend-action-status" role="status"></p>
+        <h3>收到的申请</h3>
+        <ul id="friend-incoming" class="friend-list"></ul>
+        <h3>发出的申请</h3>
+        <ul id="friend-outgoing" class="friend-list"></ul>
+        <h2>好友</h2>
+        <ul id="friend-contacts" class="friend-list"></ul>
+        <details class="messenger-blocks" id="messenger-blocks">
+          <summary>黑名单</summary>
+          <ul id="blocked-contacts" class="friend-list"></ul>
+        </details>
+      </section>
+    </div>
+  </aside>
+  <main id="messenger-pane" aria-label="会话"></main>
+
+  <template id="conversation-template">
+    <section class="conversation-panel">
+      <header class="conversation-header">
+        <div>
+          <h2 tabindex="-1"></h2>
+          <p class="conversation-peer"></p>
+        </div>
+        <button type="button" class="reload-messages" aria-label="刷新消息">刷新</button>
+      </header>
+      <button type="button" class="older-messages" hidden>更早消息</button>
+      <ol class="conversation-history" aria-label="消息记录"></ol>
+      <p class="conversation-status" role="status"></p>
+      <p class="conversation-readonly" hidden>当前无法发送消息。</p>
+      <form class="conversation-composer">
+        <label for="message-text">消息内容</label>
+        <textarea id="message-text" rows="3" maxlength="4000" required></textarea>
+        <button type="submit">发送</button>
+      </form>
+    </section>
+  </template>
+
+  <dialog id="profile-dialog" aria-labelledby="edit-title">
+    <h2 id="edit-title">编辑资料</h2>
+    <p id="edit-account" class="account"></p>
+    <form id="profile-form">
+      <label for="nickname">昵称</label>
+      <input id="nickname" name="nickname" maxlength="64" required autofocus>
+      <label for="signature">签名</label>
+      <input id="signature" name="signature" maxlength="160">
+      <button type="submit">保存资料</button>
+    </form>
+    <form id="avatar-form">
+      <label for="avatar-file">更换头像</label>
+      <p id="avatar-help">选择 PNG 或 JPEG 图片，最大 2 MB、2048 × 2048 像素。</p>
+      <input id="avatar-file" name="avatar" type="file" accept="image/png,image/jpeg"
+             aria-describedby="avatar-help" required>
+      <button type="submit">上传头像</button>
+    </form>
+    <p id="edit-error" role="alert" class="error"></p>
+    <button id="close-profile" type="button">关闭</button>
+  </dialog>
+</body>
+</html>
