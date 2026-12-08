@@ -4,17 +4,53 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>聊天室</title>
+  <link rel="stylesheet" href="/messenger/profile.css">
+  <script type="module" src="/messenger/profile.js"></script>
 </head>
 <body>
   <aside id="messenger-sidebar" aria-label="聊天室侧栏">
-    <h1>聊天室</h1>
-    <section id="messenger-profile" aria-label="我的资料">
-      <p id="profile-status" role="status">正在读取资料…</p>
-      <p id="profile-name"></p>
+    <header class="sidebar-header">
+      <h1>聊天室</h1>
       <a href="/">返回网站</a>
+    </header>
+    <section id="messenger-profile" aria-label="我的资料">
+      <div id="profile-card" hidden>
+        <div class="identity">
+          <span id="profile-initial" class="avatar" aria-hidden="true"></span>
+          <img id="profile-avatar" class="avatar" width="56" height="56" alt="我的头像" hidden>
+          <div class="identity-text">
+            <h2 id="profile-name"></h2>
+            <p id="profile-username"></p>
+          </div>
+        </div>
+        <p id="profile-signature" class="signature" hidden></p>
+        <button id="edit-profile" type="button">编辑资料</button>
+      </div>
+      <p id="profile-status" role="status">正在读取资料…</p>
+      <button id="retry-profile" type="button" hidden>重试</button>
     </section>
   </aside>
   <main id="messenger-pane" aria-label="会话"></main>
-  <script src="/messenger/profile.js" defer></script>
+
+  <dialog id="profile-dialog" aria-labelledby="edit-title">
+    <h2 id="edit-title">编辑资料</h2>
+    <p id="edit-account" class="account"></p>
+    <form id="profile-form">
+      <label for="nickname">昵称</label>
+      <input id="nickname" name="nickname" maxlength="64" required autofocus>
+      <label for="signature">签名</label>
+      <input id="signature" name="signature" maxlength="160">
+      <button type="submit">保存资料</button>
+    </form>
+    <form id="avatar-form">
+      <label for="avatar-file">更换头像</label>
+      <p id="avatar-help">选择 PNG 或 JPEG 图片，最大 2 MB、2048 × 2048 像素。</p>
+      <input id="avatar-file" name="avatar" type="file" accept="image/png,image/jpeg"
+             aria-describedby="avatar-help" required>
+      <button type="submit">上传头像</button>
+    </form>
+    <p id="edit-error" role="alert" class="error"></p>
+    <button id="close-profile" type="button">关闭</button>
+  </dialog>
 </body>
 </html>

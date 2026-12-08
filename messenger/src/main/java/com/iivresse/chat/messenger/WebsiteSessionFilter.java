@@ -70,6 +70,16 @@ final class WebsiteSessionFilter extends OncePerRequestFilter {
             response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
             return;
         }
+        String expectedUser = request.getHeader("X-Messenger-User-Id");
+        boolean readOnly = "GET".equals(request.getMethod()) || "HEAD".equals(request.getMethod());
+        if (expectedUser == null && !readOnly) {
+            response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
+            return;
+        }
+        if (expectedUser != null && !expectedUser.equals(session.userId())) {
+            response.setStatus(HttpServletResponse.SC_CONFLICT);
+            return;
+        }
         request.setAttribute(WebsiteSession.REQUEST_ATTRIBUTE, session);
         chain.doFilter(request, response);
     }
@@ -78,6 +88,7 @@ final class WebsiteSessionFilter extends OncePerRequestFilter {
         var request = HttpRequest.newBuilder(sessionUrl)
                 .timeout(Duration.ofSeconds(3))
                 .header("Accept", "application/json")
+                .header("Cache-Control", "no-cache, no-store")
                 .header("Cookie", cookieName + "=" + cookie)
                 .GET().build();
         var response = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
