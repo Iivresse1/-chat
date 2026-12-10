@@ -77,7 +77,7 @@ async function refreshRecents(scope, background = false) {
   scope.loadingRecents = true;
   try {
     const list = await request(scope, conversationsUrl);
-    if (scope !== account || scope.recentsPending) return;
+    if (scope !== account) return;
     const focusedId = recents.contains(document.activeElement) ? document.activeElement.dataset.conversation : null;
     const rows = list.map(conversation => {
       const button = element('button');
@@ -186,7 +186,7 @@ function updateComposer(view) {
   view.form.hidden = !view.conversation.can_send;
   view.panel.querySelector('.conversation-readonly').hidden = view.conversation.can_send;
   const busy = Boolean(view.sending || view.loading);
-  view.sendButton.disabled = busy;
+  view.sendButton.disabled = Boolean(view.sending || view.loading === 'foreground');
   view.reload.disabled = busy;
   view.older.disabled = busy;
 }
@@ -214,7 +214,7 @@ async function loadHistory(view, before, background = false) {
   }
   const previousHeight = view.list.scrollHeight;
   const previousTop = view.list.scrollTop;
-  view.loading = true;
+  view.loading = background ? 'background' : 'foreground';
   if (!background) view.status.textContent = '正在读取消息…';
   updateComposer(view);
   const path = conversationsUrl + '/' + view.conversation.id;
@@ -300,7 +300,7 @@ async function markLatestRead(view) {
 }
 
 async function sendMessage(view) {
-  if (view !== current || view.sending || view.loading || !view.conversation.can_send) return;
+  if (view !== current || view.sending || view.loading === 'foreground' || !view.conversation.can_send) return;
   const text = view.input.value;
   if (!text.trim()) {
     view.status.textContent = '请输入消息。';

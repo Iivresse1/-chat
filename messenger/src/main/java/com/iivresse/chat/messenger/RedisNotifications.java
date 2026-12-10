@@ -8,10 +8,13 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.data.redis.LettuceClientConfigurationBuilderCustomizer;
 import org.springframework.boot.autoconfigure.data.redis.LettuceClientOptionsBuilderCustomizer;
+import org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration;
 import org.springframework.boot.autoconfigure.data.redis.RedisProperties;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.core.task.SimpleAsyncTaskExecutor;
 import org.springframework.data.redis.connection.Message;
@@ -24,8 +27,10 @@ import org.springframework.stereotype.Component;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.UUID;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
@@ -36,10 +41,15 @@ final class RedisNotifications {
     private static final ChannelTopic TOPIC = new ChannelTopic("messenger:messages-changed:v1");
     private static final Pattern INSTANCE_ID = Pattern.compile("[0-9a-f]{32}");
     private static final int MAX_HINT_BYTES = 32 + 1 + 256 + 1 + 256;
+    static final int PUBLISH_QUEUE_CAPACITY = 256;
 
     private final String instanceId = UUID.randomUUID().toString().replace("-", "");
     private final ScheduledExecutorService startup = Executors.newSingleThreadScheduledExecutor(
             task -> new Thread(task, "messenger-redis-startup"));
+    // A full queue drops remote hints. Receivers can recover from the database by cursor.
+    private final ThreadPoolExecutor publisher = new ThreadPoolExecutor(
+            1, 1, 0, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(PUBLISH_QUEUE_CAPACITY),
+            task -> new Thread(task, "messenger-redis-publish"), new ThreadPoolExecutor.DiscardPolicy());
     private final RedisMessageListenerContainer subscriber = new RedisMessageListenerContainer();
     private final StringRedisTemplate redis;
     private final MessengerSocket socket;
@@ -56,12 +66,14 @@ final class RedisNotifications {
     }
 
     @EventListener(ApplicationReadyEvent.class)
-    void start() {
-        startup.scheduleWithFixedDelay(this::ensureSubscriptionStarted, 0, 1, TimeUnit.SECONDS);
+    synchronized void start() {
+        if (!startup.isShutdown()) {
+            startup.scheduleWithFixedDelay(this::ensureSubscriptionStarted, 0, 1, TimeUnit.SECONDS);
+        }
     }
 
-    private void ensureSubscriptionStarted() {
-        if (subscriber.isRunning()) {
+    private synchronized void ensureSubscriptionStarted() {
+        if (startup.isShutdown() || subscriber.isRunning()) {
             return;
         }
         try {
@@ -75,8 +87,15 @@ final class RedisNotifications {
     }
 
     @PreDestroy
-    void close() {
-        startup.shutdownNow();
+    @EventListener(ContextClosedEvent.class)
+    synchronized void close() {
+        if (startup.isShutdown()) {
+            return;
+        }
+        // ContextClosedEvent runs before Lettuce's lifecycle stop. Share the startup lock
+        // so an in-flight subscription attempt completes before destroying the listener.
+        startup.shutdown();
+        publisher.shutdownNow();
         try {
             subscriber.destroy();
         } catch (Exception failure) {
@@ -85,6 +104,10 @@ final class RedisNotifications {
     }
 
     void publish(String senderId, String recipientId) {
+        publisher.execute(() -> publishHint(senderId, recipientId));
+    }
+
+    private void publishHint(String senderId, String recipientId) {
         try {
             redis.convertAndSend(TOPIC.getTopic(), instanceId + ":" + senderId + ":" + recipientId);
         } catch (RuntimeException failure) {
@@ -110,6 +133,7 @@ final class RedisNotifications {
 
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnProperty(name = "messenger.redis.enabled", havingValue = "true")
+@Import(RedisAutoConfiguration.class)
 class MessengerRedisConfiguration {
     private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(1);
 
