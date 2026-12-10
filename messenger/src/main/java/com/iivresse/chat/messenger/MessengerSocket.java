@@ -2,7 +2,6 @@ package com.iivresse.chat.messenger;
 
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.PingMessage;
 import org.springframework.web.socket.TextMessage;
@@ -33,10 +32,9 @@ final class MessengerSocket extends TextWebSocketHandler {
         connections.put(socket.getId(), new Connection(socket, session.userId(), cookie));
     }
 
-    @TransactionalEventListener
-    void messagesChanged(MessageCommitted event) {
+    void messagesChanged(String senderId, String recipientId) {
         connections.values().forEach(connection -> {
-            if (connection.userId.equals(event.senderId()) || connection.userId.equals(event.recipientId())) {
+            if (connection.userId.equals(senderId) || connection.userId.equals(recipientId)) {
                 connection.changed.set(true);
             }
         });

@@ -35,16 +35,22 @@ async function request(scope, path, method = 'GET', body) {
 }
 
 function setAccount(userId) {
-  if ((account?.userId ?? null) !== userId) {
+  const sameAccount = (account?.userId ?? null) === userId;
+  if (!sameAccount) {
     account?.controller.abort();
     account?.drafts.clear();
-    account = userId ? { userId, controller: new AbortController(), listVersion: 0, drafts: new Map() } : undefined;
+    account = userId ? { userId, controller: new AbortController(), drafts: new Map() } : undefined;
     closeView();
     pane.replaceChildren();
     recents.replaceChildren();
     recentStatus.textContent = '';
   }
-  if (account && !byId('messenger-messages').hidden) refreshRecents(account);
+  if (!account || document.hidden) return;
+  // Reuse the profile's visible-page session check for missed socket hints.
+  if (sameAccount && current?.list && !current.loading && !current.sending && current.catchUpTimer === undefined) {
+    loadHistory(current, undefined, true);
+  }
+  if (!byId('messenger-messages').hidden) refreshRecents(account, sameAccount);
 }
 
 function closeView() {
@@ -62,11 +68,16 @@ function sessionChanged(scope, error) {
   return true;
 }
 
-async function refreshRecents(scope) {
-  const version = ++scope.listVersion;
+async function refreshRecents(scope, background = false) {
+  if (scope !== account) return;
+  if (scope.loadingRecents) {
+    if (!background) scope.recentsPending = true;
+    return;
+  }
+  scope.loadingRecents = true;
   try {
     const list = await request(scope, conversationsUrl);
-    if (scope !== account || version !== scope.listVersion) return;
+    if (scope !== account) return;
     const focusedId = recents.contains(document.activeElement) ? document.activeElement.dataset.conversation : null;
     const rows = list.map(conversation => {
       const button = element('button');
@@ -102,8 +113,14 @@ async function refreshRecents(scope) {
       updateComposer(current);
     }
   } catch (error) {
-    if (scope === account && version === scope.listVersion && !sessionChanged(scope, error)) {
+    if (scope === account && !sessionChanged(scope, error) && !scope.recentsPending) {
       recentStatus.textContent = '暂时无法读取会话，请重试。';
+    }
+  } finally {
+    scope.loadingRecents = false;
+    if (scope === account && scope.recentsPending) {
+      scope.recentsPending = false;
+      refreshRecents(scope);
     }
   }
 }
@@ -169,7 +186,7 @@ function updateComposer(view) {
   view.form.hidden = !view.conversation.can_send;
   view.panel.querySelector('.conversation-readonly').hidden = view.conversation.can_send;
   const busy = Boolean(view.sending || view.loading);
-  view.sendButton.disabled = busy;
+  view.sendButton.disabled = Boolean(view.sending || view.loading === 'foreground');
   view.reload.disabled = busy;
   view.older.disabled = busy;
 }
@@ -185,17 +202,20 @@ function renderMessage(view, message) {
   return row;
 }
 
-async function loadHistory(view, before) {
+async function loadHistory(view, before, background = false) {
   if (view !== current) return;
   if (view.loading) {
     if (!before) view.refreshPending = true;
     return;
   }
-  if (!before) clearTimeout(view.catchUpTimer);
+  if (!before) {
+    clearTimeout(view.catchUpTimer);
+    view.catchUpTimer = undefined;
+  }
   const previousHeight = view.list.scrollHeight;
   const previousTop = view.list.scrollTop;
-  view.loading = true;
-  view.status.textContent = '正在读取消息…';
+  view.loading = background ? 'background' : 'foreground';
+  if (!background) view.status.textContent = '正在读取消息…';
   updateComposer(view);
   const path = conversationsUrl + '/' + view.conversation.id;
   try {
@@ -211,15 +231,20 @@ async function loadHistory(view, before) {
       if (view === current) {
         view.catchUpDelay = initialCatchUpDelay;
         markLatestRead(view);
-        refreshRecents(view.scope);
+        if (!background) refreshRecents(view.scope);
       }
     }
-    if (view === current) view.status.textContent = view.list.children.length ? '' : '暂无消息';
+    if (view === current && (!background || view.status.textContent === '暂无消息')) {
+      view.status.textContent = view.list.children.length ? '' : '暂无消息';
+    }
   } catch (error) {
     if (view !== current || sessionChanged(view.scope, error)) return;
-    view.status.textContent = '暂时无法读取消息，请刷新。';
-    if (!before && (error instanceof TypeError || error.status === 408 || error.status === 429 || error.status >= 500)) {
-      view.catchUpTimer = setTimeout(() => loadHistory(view), view.catchUpDelay);
+    if (!background) view.status.textContent = '暂时无法读取消息，请刷新。';
+    if (!before && !background && (error instanceof TypeError || error.status === 408 || error.status === 429 || error.status >= 500)) {
+      view.catchUpTimer = setTimeout(() => {
+        view.catchUpTimer = undefined;
+        loadHistory(view);
+      }, view.catchUpDelay);
       view.catchUpDelay = Math.min(view.catchUpDelay * 2, maxCatchUpDelay);
     }
   } finally {
@@ -275,7 +300,7 @@ async function markLatestRead(view) {
 }
 
 async function sendMessage(view) {
-  if (view !== current || view.sending || view.loading || !view.conversation.can_send) return;
+  if (view !== current || view.sending || view.loading === 'foreground' || !view.conversation.can_send) return;
   const text = view.input.value;
   if (!text.trim()) {
     view.status.textContent = '请输入消息。';

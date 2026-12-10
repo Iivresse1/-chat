@@ -69,6 +69,26 @@ The browser connects to `/ws/messenger?user_id=<displayed-account>` using its we
 
 The socket emits `{"type":"messages_changed"}` after registration and when a new message commits for either participant. Notifications may coalesce. On each notification the page refreshes recents and retrieves newer messages through `GET /api/messenger/conversations/{id}/messages?after=<cursor>`. The HTTP endpoints enforce membership and store the read cursor.
 
+## Run two instances locally
+
+Build the JAR using the single-instance setup above. Start a local Redis server on loopback port 6379 and keep the same website URL, website session cookie settings, and PostgreSQL URL and credentials for both instances. Use a Redis server dedicated to this Messenger deployment. Messenger uses the same Pub/Sub channel on both replicas.
+
+In a shell with those settings, start the first instance and wait for it to finish starting so Flyway can initialize the shared schema. Start the second instance in another shell with the same settings.
+
+~~~sh
+export MESSENGER_REDIS_ENABLED=true
+export SPRING_DATA_REDIS_URL=redis://127.0.0.1:6379
+MESSENGER_PORT=8081 java -jar messenger/target/messenger-0.1.0-SNAPSHOT.jar
+# In the second shell, export the same settings and use port 8082.
+MESSENGER_PORT=8082 java -jar messenger/target/messenger-0.1.0-SNAPSHOT.jar
+~~~
+
+On Windows, set the variables with PowerShell's `$env:NAME = 'value'` syntax, including `$env:MESSENGER_PORT = '8081'` in the first shell and `$env:MESSENGER_PORT = '8082'` in the second.
+
+Add both loopback listeners to the website proxy's Messenger upstream. Use that upstream for the three Messenger routes listed above and keep the WebSocket upgrade and forwarded-origin headers. The website still handles sign-in and `/api/auth/`. HTTP requests and WebSockets can land on different replicas. PostgreSQL stores the message and cursor. Redis publishes a change hint after commit, and the recipient fetches the message through its history endpoint. If Redis is unavailable, committed messages remain readable and the visible page periodically catches up through HTTP.
+
+To verify that a send reaches a WebSocket on another instance, run the [local benchmark](benchmark/README.md) with two replicas. It pins sends to the first replica and the recipient's WebSocket and history reads to the second. For ordinary single-instance operation, leave Redis disabled by omitting `MESSENGER_REDIS_ENABLED` or setting it to `false`.
+
 ## Friend deletion and blocks
 
 These routes use the same website session and account header as the conversation API.
