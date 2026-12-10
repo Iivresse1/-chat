@@ -170,11 +170,13 @@ class RealtimeHttpTest {
                 for (var socket : new SocketProbe[]{sender, recipient, outsider}) {
                     assertThat(socket.frames.poll(5, TimeUnit.SECONDS)).isEqualTo(CHANGED);
                 }
+                // The initial socket hint can arrive before the asynchronously started Redis subscription.
+                long readyCursor = awaitRemoteHint(sendingPort, messages, alice, sender, recipient);
                 var input = Map.of("client_message_id", UUID.randomUUID().toString(), "text", "private message");
                 var message = ok(send(sendingPort, "POST", messages, alice, input));
                 assertThat(recipient.frames.poll(5, TimeUnit.SECONDS)).isEqualTo(CHANGED);
                 assertThat(sender.frames.poll(5, TimeUnit.SECONDS)).isEqualTo(CHANGED);
-                var history = ok(send(receivingPort, "GET", messages + "?after=0", bob, null)).path("messages");
+                var history = ok(send(receivingPort, "GET", messages + "?after=" + readyCursor, bob, null)).path("messages");
                 assertThat(history).hasSize(1);
                 assertThat(history.get(0).path("id")).isEqualTo(message.path("id"));
                 assertThat(history.get(0).path("text").asText()).isEqualTo("private message");
@@ -240,16 +242,16 @@ class RealtimeHttpTest {
         assertThat(history.get(0).path("text").asText()).isEqualTo("saved during Redis outage");
     }
 
-    private void awaitRemoteHint(int sendingPort, String messages, String alice, SocketProbe sender,
+    private long awaitRemoteHint(int sendingPort, String messages, String alice, SocketProbe sender,
                                  SocketProbe recipient) throws Exception {
         for (int attempt = 0; attempt < 10; attempt++) {
-            ok(send(sendingPort, "POST", messages, alice, Map.of(
+            var committed = ok(send(sendingPort, "POST", messages, alice, Map.of(
                     "client_message_id", UUID.randomUUID().toString(), "text", "sent while Redis recovers")));
             assertThat(sender.frames.poll(5, TimeUnit.SECONDS)).isEqualTo(CHANGED);
             var hint = recipient.frames.poll(1, TimeUnit.SECONDS);
             if (hint != null) {
                 assertThat(hint).isEqualTo(CHANGED);
-                return;
+                return committed.path("cursor").asLong();
             }
         }
         throw new AssertionError("The remote instance did not resume notifications");

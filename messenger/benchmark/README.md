@@ -39,13 +39,13 @@ Send P95 runs from POST start through receipt and parsing of the response. Recip
 
 ## Recorded baseline
 
-These measurements came from the prepared runner on Windows 11 with Java 17, embedded PostgreSQL 19 and a Ryzen 7745HX. The single instance used committed build `38c7265`. The two-instance run used integration build `e1d08c7` with Redis. Each row held 16 WebSockets open and attempted 120 messages in 15 rounds of eight concurrent sends.
+These measurements came from the prepared runner on Windows 11 with Java 17, embedded PostgreSQL 19 and a Ryzen 7745HX. The single instance used committed build `38c7265`. The two-instance run used integration build `06c2726` with Redis. Each row held 16 WebSockets open and attempted 120 messages in 15 rounds of eight concurrent sends.
 
 | Build and replicas | Workload | Delivered | Failures | Messages/s | Send P95 (ms) | Recipient P95 (ms) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | `38c7265`, one | Independent pairs | 120 | 0 | 26.79 | 29.6 | 307.2 |
 | `38c7265`, one | Hot conversation | 120 | 0 | 30.84 | 32.1 | 270.5 |
-| `e1d08c7`, two with Redis | Independent pairs | 120 | 0 | 27.70 | 42.9 | 300.9 |
-| `e1d08c7`, two with Redis | Hot conversation | 120 | 0 | 30.69 | 43.0 | 267.7 |
+| `06c2726`, two with Redis | Independent pairs | 120 | 0 | 27.89 | 37.0 | 302.5 |
+| `06c2726`, two with Redis | Hot conversation | 120 | 0 | 30.66 | 32.3 | 269.1 |
 
 Each row is one short, fixed-concurrency run on one machine with synthetic users and loopback networking. The runner exercises the public API and WebSocket without a browser or reverse proxy. Recipient P95 includes the server's notification flush and the HTTP history request. The builds differ, so the table cannot isolate replica count or Redis as a cause of latency changes. These measurements cover only the stated workload and environment.
