@@ -1,0 +1,10 @@
+{
+  "name": "messenger-frontend-tests",
+  "private": true,
+  "scripts": {
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "playwright-core": "1.65.1"
+  }
+}
