@@ -7,10 +7,14 @@ import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.ApplicationContext;
+import org.springframework.data.redis.connection.RedisConnectionFactory;
+import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
@@ -57,6 +61,9 @@ class RealtimeHttpTest {
     @LocalServerPort
     int port;
 
+    @Autowired
+    ApplicationContext context;
+
     @DynamicPropertySource
     static void websiteUrl(DynamicPropertyRegistry properties) {
         properties.add("messenger.website-url", () -> "http://127.0.0.1:" + WEBSITE.getAddress().getPort());
@@ -65,6 +72,13 @@ class RealtimeHttpTest {
     @AfterAll
     static void stopWebsite() {
         WEBSITE.stop(0);
+    }
+
+    @Test
+    void disabledRedisDoesNotCreateInfrastructure() {
+        assertThat(context.getBeansOfType(RedisConnectionFactory.class)).isEmpty();
+        assertThat(context.getBeansOfType(RedisTemplate.class)).isEmpty();
+        assertThat(context.getBeansOfType(RedisNotifications.class)).isEmpty();
     }
 
     @Test
